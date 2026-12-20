@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+
+# PDFs e textos extraídos dos papers (direitos autorais, volume)
+pdfs/
+
+# Cache de downloads do br_dados (regenerável com uv run br_dados.py)
+dados/br/
+
+# Candidatos brutos do radar (o produto é digests/; o estado fica em dados/estado.json)
+dados/novos/
+
+# Configuração local do Claude Code
+.claude/settings.local.json

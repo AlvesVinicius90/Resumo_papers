@@ -1,0 +1,67 @@
+# Fontes do radar. Para adicionar uma fonte, copie um bloco e ajuste.
+#
+# tipo = "rss"    qualquer feed RSS/Atom (precisa de `url`)
+# tipo = "nber"   API de working papers do NBER
+# tipo = "ideas"  uma série do RePEc/IDEAS (precisa de `serie`, ex.: "fip/fednsr").
+#                 Ache o código da série na URL: https://ideas.repec.org/s/<serie>.html
+#
+# `ativa = false` desliga a fonte sem apagar.
+# `max_itens` limita quantos itens recentes são olhados por execução.
+
+[[fonte]]
+id = "nber"
+nome = "NBER Working Papers"
+tipo = "nber"
+max_itens = 200
+ativa = true
+
+[[fonte]]
+id = "feds"
+nome = "Fed — FEDS Working Papers"
+tipo = "rss"
+url = "https://www.federalreserve.gov/feeds/feds.xml"
+ativa = true
+
+[[fonte]]
+id = "ifdp"
+nome = "Fed — International Finance Discussion Papers"
+tipo = "rss"
+url = "https://www.federalreserve.gov/feeds/ifdp.xml"
+ativa = true
+
+[[fonte]]
+id = "feds-notes"
+nome = "Fed — FEDS Notes"
+tipo = "rss"
+url = "https://www.federalreserve.gov/feeds/feds_notes.xml"
+ativa = true
+
+[[fonte]]
+id = "nyfed"
+nome = "NY Fed — Staff Reports"
+tipo = "ideas"
+serie = "fip/fednsr"
+max_itens = 20
+ativa = true
+
+[[fonte]]
+id = "bis"
+nome = "BIS Working Papers"
+tipo = "rss"
+url = "https://www.bis.org/doclist/wppubls.rss"
+ativa = true
+
+[[fonte]]
+id = "ecb"
+nome = "BCE — Working Paper Series"
+tipo = "rss"
+url = "https://www.ecb.europa.eu/rss/wppub.html"
+ativa = true
+
+[[fonte]]
+id = "bcb"
+nome = "Banco Central do Brasil — Working Papers"
+tipo = "ideas"
+serie = "bcb/wpaper"
+max_itens = 20
+ativa = true
