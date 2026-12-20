@@ -6,6 +6,7 @@ Sem LLM. Cada função devolve um pandas.DataFrame e guarda o download em cache
 Uso como biblioteca (dentro de estudos/<slug>/*.py):
     import sys; sys.path.insert(0, "../..")      # ou rode da raiz com uv run
     from br_dados import sgs, focus, tesouro, nefin, sidra, ipea, fred, cotahist, cvm
+    from br_dados import curva_b3, vertices_b3, taxas_b3       # curvas referenciais da B3 (DI x pré...)
 
 Uso pela linha de comando (na raiz do projeto):
     uv run br_dados.py fontes                       o que existe, cobertura e armadilhas
@@ -16,10 +17,12 @@ Uso pela linha de comando (na raiz do projeto):
     uv run br_dados.py tesouro [--titulo "Tesouro IPCA+"]
     uv run br_dados.py nefin fatores|fatores_mensal|curva|ivol|iliquidez|dy|short|...
     uv run br_dados.py fred DGS10 VIXCLS [--inicio AAAA-MM-DD]
+    uv run br_dados.py curva-b3 2015-01-02 [--curva PRE] [--listar]
     uv run br_dados.py teste                        testa todas as fontes (smoke test)
 
 Datas: sempre AAAA-MM-DD na entrada. Taxas vêm como a fonte publica (em geral % a.a.);
-cada função diz a unidade na docstring. Nada aqui ajusta, interpola ou preenche dados.
+cada função diz a unidade na docstring. As funções de download não ajustam, interpolam nem
+preenchem dados; a única interpolação é vertices_b3(), que só roda se chamada explicitamente.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ from pathlib import Path
 from urllib.parse import quote, urlencode
 
 import httpx
+import numpy as np
 import pandas as pd
 
 RAIZ = Path(__file__).resolve().parent
@@ -50,6 +54,10 @@ class ErroFonte(Exception):
 
 
 # ---------------------------------------------------------------- infraestrutura
+
+def _arq_cache(url: str) -> Path:
+    return DIR_CACHE / (hashlib.sha1(url.encode()).hexdigest()[:20] + ".bin")
+
 
 def _espera(r: httpx.Response, tentativa: int) -> float:
     """Segundos até a próxima tentativa: respeita Retry-After numérico (até 60 s); senão 5, 10, 20..."""
@@ -66,8 +74,7 @@ def _baixar(url: str, *, validade_h: float = 24, timeout: float = 90, params: di
     Eles são tentados de novo com espera crescente e, se persistirem, caem no cache vencido."""
     if params:  # %20 em vez de '+': o Olinda (Focus) rejeita '+'
         url = url + "?" + urlencode(params, quote_via=quote, safe="$',")
-    chave = url
-    arq = DIR_CACHE / (hashlib.sha1(chave.encode()).hexdigest()[:20] + ".bin")
+    arq = _arq_cache(url)
     if arq.exists() and validade_h and (time.time() - arq.stat().st_mtime) < validade_h * 3600:
         return arq.read_bytes()
     ultimo_erro: Exception | None = None
@@ -400,6 +407,129 @@ def cotahist(ano: int, so_lote_padrao: bool = True) -> pd.DataFrame:
     return df.reset_index(drop=True)
 
 
+# ---------------------------------------------------------------- B3 / taxas referenciais (curvas)
+
+# TaxaSwap.txt, posições 0-indexadas com fim exclusivo (conferidas em arquivos de 2003, 2015 e 2026)
+_TS_CAMPOS = [("data", 11, 19), ("curva", 21, 26), ("descricao", 26, 41), ("dc", 41, 46), ("du", 46, 51),
+              ("sinal", 51, 52), ("taxa", 52, 66), ("carac", 66, 67), ("vertice", 67, 72)]
+_TS_COLS = ["data", "curva", "descricao", "dc", "du", "taxa", "carac", "vertice"]
+DU_PADRAO = (21, 63, 126, 252, 504, 756, 1008, 1260, 1764, 2520)  # 1m, 3m, 6m, 1a, 2a, 3a, 4a, 5a, 7a, 10a
+
+
+def _ts_url(d: date) -> str:
+    return f"https://www.b3.com.br/pesquisapregao/download?filelist=TS{d:%y%m%d}.ex_,"
+
+
+def _ler_ts(bruto: bytes) -> pd.DataFrame:
+    try:
+        externo = zipfile.ZipFile(io.BytesIO(bruto))
+    except zipfile.BadZipFile:
+        raise ErroFonte("B3 TaxaSwap: a resposta não é um zip")
+    if not externo.namelist():  # dia sem pregão: a B3 devolve um zip vazio (22 bytes)
+        return pd.DataFrame(columns=_TS_COLS)
+    # O arquivo interno é um .ex_ (zip autoextraível do Windows): é LIDO como zip, nunca executado.
+    with zipfile.ZipFile(io.BytesIO(externo.read(externo.namelist()[0]))) as interno:
+        nome = next(n for n in interno.namelist() if n.lower().endswith(".txt"))
+        linhas = [l for l in interno.read(nome).decode("latin-1").splitlines() if len(l) >= 67]
+    df = pd.DataFrame({n: [l[a:b] for l in linhas] for n, a, b in _TS_CAMPOS})
+    for c in ["curva", "descricao", "carac", "vertice"]:
+        df[c] = df[c].str.strip()
+    df["data"] = pd.to_datetime(df["data"], format="%Y%m%d")
+    df["dc"] = df["dc"].astype("int64")
+    df["du"] = df["du"].astype("int64")
+    df["taxa"] = df["taxa"].astype("int64") / 1e7
+    df.loc[df["sinal"] == "-", "taxa"] *= -1
+    return df[_TS_COLS]
+
+
+def taxas_b3(dia: str | date) -> pd.DataFrame:
+    """Todas as curvas referenciais da B3 num pregão (arquivo TaxaSwap da "pesquisa por pregão"), 2003+.
+
+    Colunas: data, curva (código), descricao, dc (dias corridos), du (dias úteis), taxa (% a.a., como
+    a B3 publica), carac (F = vértice fixo, M = móvel), vertice. Códigos mais usados (descrição da B3):
+      PRE DI x pré · DIC DI x IPCA · DOC cupom cambial limpo (DI x dólar) · ACC cupom cambial ajustado
+      DOL DI x dólar · DP dólar x pré · SLP Selic x pré · TR/TP DI x TR / TR x pré · EUC cupom euro
+    PRE e DIC: % a.a. base 252 (convenção exponencial). Cupom cambial: em geral linear base 360; confira.
+    Dia sem pregão (fim de semana, feriado, data futura) devolve DataFrame vazio.
+    Datas passadas ficam em cache sem expirar (o arquivo de um pregão encerrado não muda).
+    """
+    d = _data(dia, HOJE)
+    if d.weekday() >= 5:
+        return pd.DataFrame(columns=_TS_COLS)
+    validade = 24 * 365 * 100 if (HOJE - d).days > 5 else 1  # recente: pode ainda não ter sido publicado
+    return _ler_ts(_baixar(_ts_url(d), validade_h=validade, timeout=60))
+
+
+def curva_b3(inicio: str | date | None = None, fim: str | date | None = None, curva: str = "PRE",
+             freq: str = "M") -> pd.DataFrame:
+    """Uma curva referencial da B3 ao longo do tempo, em formato longo (uma linha por data × vértice).
+
+    curva: código da B3 (ver taxas_b3); "PRE" = DI x pré, a curva de juros nominal de mercado.
+    freq="M": último pregão de cada mês (~12 downloads/ano); freq="D": todos os pregões (~250/ano).
+    O 1º download é lento: um arquivo de 25–320 KB por pregão, ~4 s cada no servidor da B3
+    (mensal 2003–hoje ≈ 20 min na 1ª vez). Depois vem do cache, que não expira para datas passadas.
+    Cobertura conferida da PRE: vértice de 5a desde 2003-01; de 10a desde 2005-09.
+    Para vértices fixos (ex.: 5 anos = 1260 du), passe o resultado para vertices_b3().
+    """
+    ini = _data(inicio, date(2003, 1, 1))
+    fim_ = min(_data(fim, HOJE), HOJE)
+    if freq not in ("M", "D"):
+        raise ValueError('freq deve ser "M" (mensal) ou "D" (diária)')
+
+    def baixar_dia(d: date) -> pd.DataFrame:
+        novo = not _arq_cache(_ts_url(d)).exists()
+        df = taxas_b3(d)
+        if novo:
+            time.sleep(0.2)  # educação com o servidor da B3 em downloads longos
+        return df[df["curva"] == curva]
+
+    partes, falhas = [], []
+    if freq == "D":
+        dias = [x.date() for x in pd.bdate_range(ini, fim_)]
+        grupos = [[d] for d in dias]
+    else:  # para cada mês, do último dia útil para trás, até achar um pregão
+        grupos = []
+        for fim_mes in pd.date_range(ini.replace(day=1), fim_, freq="MS"):
+            ultimo = min((fim_mes + pd.offsets.MonthEnd(0)).date(), fim_)
+            grupos.append([x.date() for x in reversed(pd.bdate_range(max(fim_mes.date(), ini), ultimo))][:10])
+    for i, candidatos in enumerate(grupos, 1):
+        for d in candidatos:
+            try:
+                df = baixar_dia(d)
+            except ErroFonte as e:
+                falhas.append(f"{d}: {e}")
+                break
+            if len(df):
+                partes.append(df)
+                break
+        if i % 50 == 0:
+            print(f"  curva_b3: {i}/{len(grupos)} períodos", file=sys.stderr)
+    if falhas:
+        print(f"  aviso: curva_b3 falhou em {len(falhas)} datas (ex.: {falhas[0]})", file=sys.stderr)
+    if not partes:
+        raise ErroFonte(f"curva_b3: nada para a curva '{curva}' entre {ini} e {fim_}")
+    return pd.concat(partes, ignore_index=True)
+
+
+def vertices_b3(df: pd.DataFrame, du: tuple[int, ...] | list[int] = DU_PADRAO) -> pd.DataFrame:
+    """Interpola a curva em vértices fixos de dias úteis, por flat-forward (log do fator linear em du),
+    a convenção do mercado para DI x pré. Use só com curvas em % a.a. base 252 (PRE, DIC).
+    Sem extrapolação: fora dos vértices publicados no dia, NaN. Devolve data × du, em % a.a.
+    É a única função deste módulo que interpola, e só roda quando chamada explicitamente."""
+    linhas = {}
+    for data, g in df[df["du"] > 0].groupby("data"):
+        g = g.sort_values("du").drop_duplicates("du")
+        x = g["du"].to_numpy(dtype=float)
+        logf = x / 252 * np.log1p(g["taxa"].to_numpy() / 100)
+        alvo = np.asarray(du, dtype=float)
+        lf = np.interp(alvo, x, logf, left=np.nan, right=np.nan)
+        linhas[data] = np.expm1(lf * 252 / alvo) * 100
+    out = pd.DataFrame.from_dict(linhas, orient="index", columns=list(du))
+    out.index.name = "data"
+    out.columns.name = "du"
+    return out
+
+
 # ---------------------------------------------------------------- CVM (dados abertos)
 
 def cvm(caminho: str) -> Path:
@@ -436,12 +566,15 @@ IBGE/SIDRA     sidra()          varia                              IPCA desagreg
 Ipeadata       ipea()           varia                              EMBI+ Brasil, séries longas compiladas
 FRED           fred()           1950+                              juros e condições financeiras dos EUA (choques externos)
 B3/COTAHIST    cotahist(ano)    1986+, diário, ação a ação         preços NÃO ajustados; precisa tratar proventos
+B3/Taxas ref.  curva_b3()       2003+, diário (1 arquivo/pregão)   curva DI x pré, DI x IPCA, cupom cambial...;
+                                                                   vertices_b3() dá vértices fixos (5a = 1260 du)
 CVM            cvm(caminho)     2010+ (DFP/ITR), fundos            balanços de companhias, cotas de fundos
 
 LACUNAS CONHECIDAS (gratuito):
-- Curva DI futuro histórica completa (B3/ANBIMA ETTJ): não há API livre estável. Use Tesouro
-  Direto (prefixados) ou a curva NEFIN (só até 2020-05). Se o paper exigir DI1, diga isso no plano.
-- Swaps DI×pré do SGS (7805-7817...) foram descontinuados em 2019.
+- Ajuste do DI1 contrato a contrato: a página antiga da BM&F não responde mais (testado em
+  2026-12). A curva referencial DI x pré da B3 (curva_b3, derivada dos DI1) cobre 2003+.
+  ETTJ da ANBIMA: não está aqui.
+- Swaps DI×pré do SGS (7805-7817...) foram descontinuados em 2019 (use curva_b3).
 - Opções/vol implícita: IVol-BR do NEFIN parou em 2022-04.
 - EMBI+ Brasil no Ipeadata (JPM366_EMBI366) parou em 2024-07. Alternativa: CDS 5a (pago) ou
   spread de títulos soberanos em US$; diga a limitação no plano.
@@ -470,6 +603,7 @@ def _teste() -> int:
         "Ipeadata EMBI+": lambda: ipea("JPM366_EMBI366"),
         "buscar_ipea('EMBI')": lambda: buscar_ipea("EMBI", 3),
         "FRED DGS10": lambda: fred("DGS10", inicio="2026-01-01"),
+        "B3 curva DI x pré (2015-01-02)": lambda: curva_b3("2015-01-02", "2015-01-02", freq="D"),
     }
     falhas = 0
     for nome, f in casos.items():
@@ -504,6 +638,8 @@ def main() -> int:
     p = sub.add_parser("nefin"); p.add_argument("nome", nargs="?")
     p = sub.add_parser("ipea"); p.add_argument("codigo")
     p = sub.add_parser("fred"); p.add_argument("ids", nargs="+"); p.add_argument("--inicio")
+    p = sub.add_parser("curva-b3"); p.add_argument("data", nargs="?")
+    p.add_argument("--curva", default="PRE"); p.add_argument("--listar", action="store_true")
     a = ap.parse_args()
 
     if a.cmd == "fontes":
@@ -542,6 +678,19 @@ def main() -> int:
         print(_resumo(ipea(a.codigo)))
     elif a.cmd == "fred":
         print(_resumo(fred(a.ids, a.inicio)))
+    elif a.cmd == "curva-b3":
+        d = _data(a.data, HOJE)
+        df = taxas_b3(d)
+        if df.empty:
+            print(f"{d}: sem pregão (ou arquivo ainda não publicado)")
+        elif a.listar:
+            r = df.groupby(["curva", "descricao"]).agg(vertices=("du", "size"), du_max=("du", "max"))
+            print(r.reset_index().to_string(index=False))
+        else:
+            c = df[df["curva"] == a.curva]
+            print(f"{a.curva} em {d}: {len(c)} vértices publicados, du de {c['du'].min()} a {c['du'].max()}")
+            print("Vértices fixos (flat-forward, % a.a.):")
+            print(vertices_b3(c).round(3).to_string())
     return 0
 
 

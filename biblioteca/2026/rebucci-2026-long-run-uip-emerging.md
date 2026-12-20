@@ -101,11 +101,12 @@ Não é um paper de estratégia: não há custos, nem out-of-sample, nem carteir
 | No paper | Equivalente no Brasil | Fonte (`br_dados`) | Desde | Ressalva |
 |---|---|---|---|---|
 | Δs: log do câmbio (média mensal) contra o US$ (p. 9–10, 12) | PTAX venda diária, transformada em média mensal | `sgs(1)` | 2000-01 (conferido até 2026-12-18) | – |
-| Zero-cupom soberano 5Y do BRL (Bloomberg IYC393, desde 2007m3; p. 46) | Curva pré do NEFIN, vértice "5 years", emendada depois de 2020-05 com o Tesouro prefixado interpolado em 5 anos | `nefin("curva")`; `tesouro("Tesouro Prefixado")` e `tesouro("Tesouro Prefixado com Juros Semestrais")` | 5Y do NEFIN: 2003-02-17 a 2020-05-29 (conferido) | O NEFIN é uma curva pré de mercado, não a soberana do Bloomberg (confira a metodologia). No TD não há título prefixado com 4–6 anos até o vencimento em 2010, 2013 e 2014 (conferido), então interpolar mistura LTN (zero) com NTN-F (cupom): melhor fazer bootstrap das NTN-F. As taxas do TD incluem spread |
+| Zero-cupom soberano 5Y do BRL (Bloomberg IYC393, desde 2007m3; p. 46) | Curva DI x pré da B3 no vértice de 1260 du (flat-forward) | `vertices_b3(curva_b3(freq="M"), du=[1260])` | 5Y: 2003-01 em diante, sem buracos (conferido) | É a curva DI (mercado), não a soberana do Bloomberg. Coincide com a curva do NEFIN no período comum (conferido em 2015). Como checagem, use o Tesouro prefixado: no TD não há título com 4–6 anos até o vencimento em 2010, 2013 e 2014 (conferido) |
 | Zero-cupom 5Y dos EUA | Curva GSW do Fed (SVENY05) ou, como aproximação, DGS5 (par) | GSW: fora do `br_dados` ([CSV](https://www.federalreserve.gov/data/yield-curve-tables/feds200628.csv), acessível hoje); `fred("DGS5")` | DGS5: 1990-01 (início padrão do `br_dados`; conferido até 2026-12-17) | DGS5 é yield par, não zero-cupom (diferença pequena no 5Y). O FRED deu 403 intermitente hoje |
 | Log do CDS soberano 5Y em US$ (p. 28) | EMBI+ Risco-Brasil (bps), em log | `ipea("JPM366_EMBI366")` | 1994-04 (conferido), **inativa desde 2024-07-30** | Spread de bônus em US$, não CDS. Depois de 2024-07, só o CDS 5Y, que é pago |
 | Rating S&P de longo prazo (p. 11, 29) | Histórico de ratings S&P do Brasil, codificado à mão | fora do `br_dados` | – | Poucas mudanças: quase não há variação temporal num país só |
 | Prêmio de risco cambial e CIP médio dos AEs (Tab. 9, col. 6; p. 30) | Mesmo CIP médio dos AEs (Du-Im-Schreger) | fora do `br_dados`; disponibilidade pública não verificada | – | Opcional |
+| (extra) Desvio de CIP do próprio BRL | Cupom cambial limpo da B3 contra a Libor/SOFR em US$ | `taxas_b3(dia)`, curva `DOC` | 2003 (curva presente no arquivo de 2003-01-02) | Convenção do cupom (linear 360) a conferir; a taxa em US$ fica fora do `br_dados` |
 
 - **Especificação:**
   - **(A) Teste central, eq. 1 e eq. 24 (p. 12 e 28), só para o BRL:** Δs(t, t+60) = α + β·(i5Y_BR − i5Y_US) [+ γ·log EMBI], com os yields acumulados no horizonte, como no paper (log(1 + y) do prazo k; p. 12), e com HAC de ≥ 60 lags (`econ_br.ols_hac`). Como checagem, block bootstrap com bloco ≥ 60 e a estimativa só com janelas não sobrepostas.
@@ -116,7 +117,7 @@ Não é um paper de estratégia: não há custos, nem out-of-sample, nem carteir
   - **(B):** 2003-02 a 2024-07, ≈ 257 meses *(cálculo meu)*. **Tem poder:** no EM10, o coef. da ΔCDS tem t ≈ 15 (1,728/0,115; p. 26).
   - **(C):** é descritivo e não tem teste.
 - **Obstáculos:**
-  - Montar uma curva 5Y consistente (emenda NEFIN → TD e bootstrap das NTN-F).
+  - ~~Montar uma curva 5Y consistente (emenda NEFIN → TD)~~: resolvido em 2026-12-19 com `curva_b3()`. Resta a diferença conceitual entre curva DI (mercado) e curva soberana.
   - O EMBI está inativo desde 2024-07, e o CDS é pago.
   - O FRED oscila (403); desde 2026-12-19, o `br_dados.fred()` tenta de novo com espera. O GSW é baixado direto do site do Fed.
   - Quebras de regime (2008, 2015–16, 2020).

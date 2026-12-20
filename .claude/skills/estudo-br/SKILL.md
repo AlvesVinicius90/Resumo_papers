@@ -43,7 +43,7 @@ Antes de qualquer regressão, rode as checagens e **leia** `resultados/checagens
 - **A meta Selic (432) tem datas futuras** até a próxima reunião: corte em hoje.
 - **Fim de mês:** padronize (`resample("ME").last()` para níveis, soma ou composição para retornos).
 - **Quebras:** 1999 (câmbio flutuante e metas), 2008, 2015–16, 2020. Plote as séries e olhe.
-- **Lacunas de cobertura:** curva NEFIN até 2020-05, IVol-BR até 2022-04, EMBI+ (Ipeadata) até 2024-07. COTAHIST não é ajustado por proventos.
+- **Lacunas de cobertura:** curva NEFIN até 2020-05 (para juros, use `curva_b3()`: a curva DI x pré da B3, de 2003 até hoje, coincide com a do NEFIN no período comum), IVol-BR até 2022-04, EMBI+ (Ipeadata) até 2024-07. COTAHIST não é ajustado por proventos.
 
 Se um dado do plano não existir ou estiver ruim, registre em "Desvios do plano" com data e motivo antes de trocar a proxy.
 

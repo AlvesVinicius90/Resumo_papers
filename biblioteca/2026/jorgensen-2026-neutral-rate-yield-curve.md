@@ -83,14 +83,15 @@ Baixo risco de garimpo: é um modelo-padrão, com uma única restrição de iden
 
 | No paper | Equivalente no Brasil | Fonte (`br_dados`) | Desde | Ressalva |
 |---|---|---|---|---|
-| Zero-cupom 3m–10a (GSW + H.15), fim de mês, p. 15 | Curva prefixada zero-cupom: LTN (já é zero-cupom) mais bootstrap das NTN-F, interpolada (ex.: Svensson) nos vértices 3m, 6m, 1, 2, 3, 5, 7, 10a | `tesouro("Tesouro Prefixado")`, `tesouro("Tesouro Prefixado com Juros Semestrais")` | LTN 2004-12; NTN-F até ~10a a partir de 2007 | Taxas de balcão do TD (com spread), mediana de 5 LTN por data. O ideal seria DI1 ou a ETTJ da ANBIMA, que não estão em `br_dados` |
+| Zero-cupom 3m–10a (GSW + H.15), fim de mês, p. 15 | **(preferível, desde 2026-12-19)** Curva DI x pré da B3 nos vértices 63, 126, 252, 504, 756, 1260, 1764 e 2520 du | `vertices_b3(curva_b3(freq="M"))` | Até 5a: 2003-01; 10a: 2005-09 (conferido) | É curva DI (mercado), não soberana; a GSW também é de Treasuries, então a diferença é conceitual |
+| (alternativa) idem | Curva prefixada zero-cupom: LTN (já é zero-cupom) mais bootstrap das NTN-F, interpolada (ex.: Svensson) | `tesouro("Tesouro Prefixado")`, `tesouro("Tesouro Prefixado com Juros Semestrais")` | LTN 2004-12; NTN-F até ~10a a partir de 2007 | Taxas de balcão do TD (com spread), mediana de 5 LTN por data |
 | Survey da T-bill 3m em 6m e 12m, p. 16 | Focus Selic por reunião do Copom | `focus(tipo="selic")` | 2004-11 | Por reunião, não por horizonte fixo: precisa interpolar |
 | Survey 5–10a à frente, 2x/ano, p. 16 | Focus Selic de fim de ano, até t+5 (hoje até 2031) | `focus("Selic", "anuais")` | 2002 | Horizonte máximo ~5a, menor que 5–10a, mas com frequência semanal (melhor que 2x/ano) |
 | Juro curto | Selic over anualizada | `sgs(1178)` | 1994 | – |
 
 - **Especificação:** MF-3f-S (eqs. 1–9 e 25, normalização eq. 11, ϕP₁₁ = 1; p. 7–17) por máxima verossimilhança no `MLEModel` do statsmodels, que tem inicialização exata difusa. Isso fica fora do `econ_br.py`, então o modelo precisa ser escrito do zero. Há uma **versão leve**, que roda em horas e testa o recado de mercado: reproduzir a Tab. 4 com o forward 3y3y da curva do TD e o Focus Selic t+4/t+5. Se a variação do forward for muito maior que a do Focus, o 3y3y brasileiro também é dominado por term premium.
-- **Amostra e poder:** mensal 2007–2026 dá ~235 meses, contra 498 nos EUA (1983–2024). Mesmo nos EUA, só com yields, o nível já tem ep ~1 p.p. (p. 5). No Brasil o nível só sai com o Focus. As variações devem ter poder razoável. A comparação de Δ (versão leve) tem ~40 semestres sem sobreposição, ou mais se usar janelas mensais sobrepostas com HAC.
-- **Obstáculos:** curva do TD em vez de DI1 ou ANBIMA; bootstrap das NTN-F; quebras (2008, 2015–16, 2020) e heterocedasticidade; código não disponível.
+- **Amostra e poder:** com a curva da B3 (10a desde 2005-09), o mensal até 2026-11 dá ~255 meses; com o TD (2007–2026), ~235. Nos EUA são 498 (1983–2024). Mesmo nos EUA, só com yields, o nível já tem ep ~1 p.p. (p. 5). No Brasil o nível só sai com o Focus. As variações devem ter poder razoável. A comparação de Δ (versão leve) tem ~40 semestres sem sobreposição, ou mais se usar janelas mensais sobrepostas com HAC.
+- **Obstáculos:** a curva já não é problema (curva DI x pré da B3 desde 2003, via `curva_b3`); quebras (2008, 2015–16, 2020) e heterocedasticidade; código não disponível.
 - **Esforço:** semana+ para o modelo completo; horas para a versão leve.
 
 ## Avaliação

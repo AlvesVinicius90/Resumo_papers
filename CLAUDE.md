@@ -14,7 +14,7 @@ Foco: asset pricing e mercados, macro e política monetária, com uso voltado a 
 - `interesses.md`: perfil usado na triagem. Atualize quando o usuário der feedback.
 - `templates/ficha.md`: modelo da ficha.
 - `biblioteca/`: fichas e `INDICE.md`. `digests/`: digests do radar.
-- `br_dados.py`: dados públicos BR e EUA (SGS/BCB, Focus, Tesouro Direto, NEFIN, SIDRA, Ipeadata, FRED, COTAHIST, CVM), com cache em `dados/br/`. `uv run br_dados.py fontes` lista a cobertura e as lacunas; `uv run br_dados.py teste` testa as fontes.
+- `br_dados.py`: dados públicos BR e EUA (SGS/BCB, Focus, Tesouro Direto, NEFIN, SIDRA, Ipeadata, FRED, COTAHIST, curvas referenciais da B3 desde 2003, CVM), com cache em `dados/br/`. `uv run br_dados.py fontes` lista a cobertura e as lacunas; `uv run br_dados.py teste` testa as fontes.
 - `econ_br.py`: econometria padrão dos estudos (OLS HAC, regressão em fatores, local projections, estudo de evento, desempenho, tabela Markdown).
 - `templates/estudo-br/`: modelos de `plano.md`, `analise.py` e `relatorio.md`. `estudos/`: estudos de caso e `INDICE.md`.
 
